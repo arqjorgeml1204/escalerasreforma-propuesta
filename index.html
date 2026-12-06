@@ -489,6 +489,61 @@ ol.dudas li b { display: block; font-family: var(--sans); color: #fff; font-size
   #timeline { padding: 3px 8px 5px; } #actbar { font-size: 10px; gap: 6px; } #hud-tal { display: none; }
   #tl-row { gap: 6px; }
 }
+
+/* ===== Catálogo compacto: una línea por concepto ===== */
+.partida > h3 { padding: 5px 10px; font-size: 10.5px; }
+.partida > h3 span:last-child { font-size: 11.5px; }
+.row { grid-template-columns: 52px minmax(0, 1fr) 74px 104px; gap: 6px; padding: 3px 10px; min-height: 27px; }
+.row .code { font-size: 10px; white-space: nowrap; }
+.row .mid { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.row .ttl { flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .qty { flex: none; font-size: 9.5px; white-space: nowrap; }
+.row input { padding: 2px 5px; font-size: 11px; height: 21px; }
+.row .imp { display: flex; justify-content: flex-end; align-items: baseline; gap: 5px; white-space: nowrap; }
+.row .imp span { font-size: 12px; }
+.row .imp small { display: none; }
+.row.sel { padding-top: 6px; padding-bottom: 6px; }
+.row.sel .mid { flex-wrap: wrap; }
+.row.sel .ttl { white-space: normal; flex-basis: 100%; }
+.row.sel .imp small { display: inline; font-size: 9.5px; }
+.toolbar { padding: 6px 10px; } .toolbar .btn { padding: 4px 9px; font-size: 11.5px; } #filter { padding: 4px 9px; }
+#tabs button { padding: 8px 12px; font-size: 13px; }
+#totals { padding: 6px 12px; font-size: 11.5px; } #totals .grand { font-size: 15px; padding-top: 4px; } #totals .note { font-size: 10px; }
+
+/* ===== Portada y celular: nada se desborda del ancho de pantalla ===== */
+#intro { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+.intro-inner { width: 100%; min-width: 0; justify-self: center; }
+.intro-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.intro-kpis b { overflow-wrap: anywhere; }
+#top, main, #panel, #viewer { max-width: 100vw; }
+@media (max-width: 900px) {
+  .intro-inner { padding: 18px 16px; }
+  .logo-xl { width: min(300px, 74vw); }
+  #intro h1 { font-size: 18px; margin: 22px 0 4px; line-height: 1.25; }
+  #intro p { font-size: 12px; margin-bottom: 18px; }
+  .intro-kpis { grid-template-columns: minmax(0, 1fr); max-width: 300px; gap: 8px; margin-bottom: 22px; }
+  .intro-kpis div { padding: 10px 8px; }
+  .intro-kpis b { font-size: 23px; }
+  .intro-kpis span { font-size: 11.5px; }
+  .proj { padding-left: 10px; } .kpis { gap: 8px; flex: none; }
+  .kpis small { font-size: 8.5px; letter-spacing: .04em; }
+  #viewmode { padding: 4px 8px; } #viewmode button { padding: 4px; font-size: 11.5px; }
+  #viewer { height: 40vh; }
+  #tabs button { padding: 7px 10px; font-size: 12px; }
+  .toolbar { padding: 4px 8px; }
+  .row { grid-template-columns: 46px minmax(0, 1fr) 62px 84px; gap: 5px; padding: 2px 8px; min-height: 25px; }
+  .row .code { font-size: 9px; } .row .ttl { font-size: 11.5px; } .row .qty { display: none; } .row.sel .qty { display: block; }
+  .row input { font-size: 10.5px; padding: 1px 4px; height: 20px; } .row .imp span { font-size: 11px; }
+  .partida > h3 { padding: 4px 8px; font-size: 9.5px; letter-spacing: .08em; } .partida > h3 span:last-child { font-size: 11px; }
+  #totals { padding: 4px 10px; } #totals .grand { font-size: 13.5px; } #totals .note { display: none; }
+  #actbar { height: 18px; } #act-name { flex: 1; } #actbar .sp { display: none; }
+  #tl-row { height: 30px; } .tl-lbl { display: none; } #speed { max-width: 52px; }
+  #viewbar button, #viewbar select { font-size: 9.5px; padding: 3px 5px; } #cams { max-width: 96px; }
+  #step-card { max-width: 52%; } #step-card.open { max-width: calc(100% - 76px); }
+  .doc { padding: 12px; } .cards { grid-template-columns: 1fr; }
+  .g-head, .g-row { grid-template-columns: 104px 1fr; } .g-row .lbl { font-size: 11px; } #gantt { padding: 10px; }
+  .g-head .weeks { font-size: 8px; }
+}
 </style>
 </head>
 <body>
@@ -1990,12 +2045,11 @@ window.Model = (function () {
     // tránsito: autos en lateral y central, ciclistas y peatones
     const cols = ['#b8bec6', '#22262b', '#8c1f1f', '#e9e9e4', '#27476e', '#c9a227'];
     const veh = [], ped = [];
-    for (let i = 0; i < 4; i++) { const c = A.car(cols[i]); veh.push(c); movers.push({ o: c, x0: X0, x1: X1, z: c1 + 2.6, v: 9 + i * 1.3, ph: i * 37, dir: 1, y: st }); }
-    for (let i = 0; i < 7; i++) { const c = A.car(cols[(i + 2) % 6]); const ln = i % 4; veh.push(c); movers.push({ o: c, x0: X0, x1: X1, z: k1 + 1.8 + ln * 3.4, v: 11 + ln * 1.7, ph: i * 29, dir: ln < 2 ? 1 : -1, y: st }); }
-    for (let i = 0; i < 3; i++) { const c = A.cyclist(['#2f7fb5', '#b54a2f', '#3c9b6a'][i]); veh.push(c); movers.push({ o: c, x0: X0, x1: X1, z: c0 + 0.7 + (i % 2) * 1.0, v: 3.6 + i * 0.5, ph: i * 51, dir: i === 1 ? -1 : 1, y: st }); }
+    // extras al mínimo para no distraer del frente de obra: un auto en los carriles centrales y un peatón
+    { const c = A.car(cols[0]); veh.push(c); movers.push({ o: c, x0: X0, x1: X1, z: k1 + 1.8 + 3.4, v: 11, ph: 0, dir: 1, y: st }); }
     add('transito', veh, { name: 'Tránsito de Paseo de la Reforma', asset: 'car', layer: 'personas' });
     const pc = ['#5b7fa6', '#a65b6b', '#4d7a56', '#8a7b52', '#6b5b9a', '#3e4a59', '#b0703f', '#7f8c94'];
-    for (let i = 0; i < 9; i++) { const p = A.person({ color: pc[i % 8] }); ped.push(p); movers.push({ o: p, x0: -40, x1: 44, z: 3.05 + (i % 3) * 0.3, zf: true, v: 1.05 + (i % 3) * 0.18, ph: i * 43, dir: i % 2 ? 1 : -1, y: NB, walk: true }); }
+    for (let i = 0; i < 1; i++) { const p = A.person({ color: pc[i % 8] }); ped.push(p); movers.push({ o: p, x0: -40, x1: 44, z: 3.05 + (i % 3) * 0.3, zf: true, v: 1.05 + (i % 3) * 0.18, ph: i * 43, dir: i % 2 ? 1 : -1, y: NB, walk: true }); }
     add('peatones', ped, { name: 'Peatones sobre la franja libre de banqueta', asset: 'person', layer: 'personas' });
   }
   const nightMats = [];
@@ -3529,7 +3583,7 @@ window.UI = (function () {
         const m = META[c.codigo];
         const r = el('div', 'row');
         r.innerHTML = `<div class="sweep"></div><div class="code">${c.codigo}</div>
-          <div><div class="ttl">${m.t}${c.nota ? ' <i class="nt" title="Nota ARCA">nota</i>' : ''}</div><div class="qty">${U.fmtNum(c.cantidad)} ${c.unidad}</div></div>
+          <div class="mid"><div class="ttl" title="${m.t}">${m.t}${c.nota ? ' <i class="nt" title="Nota ARCA">nota</i>' : ''}</div><div class="qty">${U.fmtNum(c.cantidad)} ${c.unidad}</div></div>
           <input type="text" inputmode="decimal" value="${c.pu ? U.fmtNum(c.pu) : ''}" placeholder="P.U." aria-label="Precio unitario ${c.codigo}">
           <div class="imp"><span>$0.00</span><small></small></div>
           <div class="detail">${c.descripcion}${c.nota ? `<div class="nota"><b>Nota ARCA.</b> ${c.nota}</div>` : ''}${c.base ? `<div class="base">Base del P.U.: ${c.base}</div>` : ''}<div class="acts"><button class="btn" data-a="model">Resaltar en modelo 3D</button><button class="btn" data-a="proc">Ver paso completo</button></div></div>`;
@@ -3909,7 +3963,7 @@ window.Revision = (function () {
   const cam = OrbitCam(camera, canvas, () => { autoCam = false; });
 
   // ---------- estado ----------
-  const SEG_DIA = 8;                       // segundos de animación por día a 1×
+  const SEG_DIA = 4;                       // segundos de animación por día a 1×
   let t = 0, playing = false, speed = 1, autoCam = true, curStep = -1, curAct = -2, curDay = -1;
   let selected = null, hover = null, stopAt = null, conceptRun = null, activeCode = null;
   let showTapial = false, tapialK = 1, camName = 'Vista general', needFly = 0, introT = 0;
