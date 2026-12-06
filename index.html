@@ -1315,7 +1315,12 @@ window.SITIO = {
 // D(día, hora): hora de 6 a 30 (30 = 06:00 del día siguiente).
 window.PLAN = (function () {
   const D = (d, h) => (d - 1) + (h - 6) / 24;
-  // Ventanas de la Etapa 1; la Etapa 2 repite la secuencia 10 días después.
+  // Secuencia base de un tramo (9 días de trabajo y 1 de liberación). Los dos tramos (E-1/E-2 y E-3/E-4) se trabajan
+  // al mismo tiempo, cada uno con su cuadrilla, y la secuencia se reparte en los 21 días: DIA[d] es el día de programa
+  // en que cae el día d de la secuencia base (la hora del día se conserva).
+  const DIA = [0, 1, 3, 5, 7, 9, 10, 13, 15, 20, 21, 22];
+  const g = t => { const d = Math.floor(t + 1e-9); return DIA[d + 1] - 1 + (t - d); };
+  const G = (d, h) => g(D(d, h));
   const E1 = {
     trazo: [D(1, 6), D(1, 8)],
     arbol: [D(1, 8), D(1, 10)],
@@ -1335,22 +1340,16 @@ window.PLAN = (function () {
     provOut: [D(9, 22), D(9, 24)], demResto: [D(9, 24), D(9, 26.5)], modulo: [D(9, 26.5), D(9, 30)], acrResto: [D(9, 24), D(9, 27)],   // el escombro del cambio sale en la ventana 00:00–03:00, conforme se demuele
     tapialOut: [D(10, 6), D(10, 8)], lim: [D(10, 8), D(10, 14)],     // el tapial sale antes de abrir el local: el acceso ya es la escalera nueva
   };
-  const W = (k, etapa) => {
-    const w = E1[k];
-    if (etapa !== 2) return w.slice();
-    if (k === 'tapialOut') return [D(21, 6), D(21, 8)];
-    if (k === 'provOut' || k === 'demResto' || k === 'modulo' || k === 'acrResto') return [w[0] + 11, w[1] + 11];   // en Etapa 2 el cambio de accesos es la noche del día 20, víspera del retiro del tapial
-    return [w[0] + 10, w[1] + 10];
-  };
+  const W = k => E1[k].map(g);                        // misma ventana para los dos tramos: arrancan y terminan juntos
   const X = {                                          // ventanas únicas
     topo: [D(1, 7), D(1, 12)], detec: [D(1, 12), D(1, 17)], regs: [D(1, 9), D(1, 10.5)],
-    pasoHotel: [D(11, 8), D(11, 9)], pasoHotelOut: [D(20, 24), D(20, 26.5)], moduloHotel: [D(20, 26.5), D(20, 30)],   // paso a artesanías
+    pasoHotel: [D(1, 19), D(1, 20)], pasoHotelOut: [D(20, 24), D(20, 26.5)], moduloHotel: [D(20, 26.5), D(20, 30)],   // paso a artesanías
     ban4: [D(20, 8), D(20, 14)], limFinal: [D(21, 9), D(21, 15)], torresOut: [D(21, 12), D(21, 15)],
-    taller: [D(1, 8), D(16, 20)],
+    taller: [D(1, 8), D(10, 20)],
   };
   // La camioneta de escombro se carga solo de madrugada, de 00:00 a 03:00 (t = 0 son las 06:00)
   const nocheCamioneta = t => { const f = t - Math.floor(t); return f >= 18 / 24 && f <= 21 / 24; };
-  return { D, W, X, E1, nocheCamioneta, total: 21 };
+  return { D, G, W, X, E1, nocheCamioneta, total: 21 };
 })();
 </script>
 <script>// Títulos cortos y especificación clave por concepto del catálogo, programa de 21 días y aclaraciones.
@@ -1415,21 +1414,23 @@ window.DIAS = 21;
 window.PROGRAMA = (function () {
   const P = window.PLAN, D = P.D, r = v => Math.round(v * 100) / 100;
   const b = (t, a, z, g, steps) => ({ t, w: [r(a), r(z)], g, steps });
-  const etapa = (e, o) => [
-    b(`E${e} · ` + (e === 1 ? 'Tapial, protecciones y topografía' : 'Tapial y accesos de bicicletas y artesanías'), o, o + D(1, 22), 'adm', [e === 1 ? 'd1' : 'd11']),
-    b(`E${e} · Desmontaje y demolición (inicia de noche)`, o + D(1, 20), o + D(4, 24), 'obra', ['dem' + e]),
-    b(`E${e} · Excavación y dados`, o + D(4, 24), o + D(5, 24), 'ing', ['cim' + e]),
-    b(`E${e} · Montaje de estructura y huellas`, o + D(6, 20), o + D(8, 14), 'lam', ['mon' + e]),
-    b(`E${e} · Acabados, barandales y banqueta`, o + D(8, 12), e === 1 ? D(9, 22) : D(20, 14), 'acab', ['acb' + e]),
-    e === 1 ? b('E1 · Cambio de acceso, retiro de tapial y limpieza', D(9, 22), D(10, 14), 'her', ['lib1']) : b('E2 · Cambio nocturno de accesos', D(20, 22), D(21, 6), 'her', ['lib2']),
+  const G = P.G;
+  return [
+    b('Fabricación de herrería en taller', P.X.taller[0], P.X.taller[1], 'fab', ['d1']),
+    b('Tapial, protecciones y topografía · ambos tramos', 0, G(1, 22), 'adm', ['d1']),
+    b('Desmontaje y demolición (inicia de noche)', G(1, 20), G(4, 24), 'obra', ['dem']),
+    b('Excavación y dados', G(4, 24), G(5, 24), 'ing', ['cim']),
+    b('Montaje de estructura y huellas', G(6, 20), G(8, 14), 'lam', ['mon']),
+    b('Acabados, barandales y banqueta', G(8, 12), G(9, 22), 'acab', ['acb']),
+    b('Cambio nocturno de accesos', G(9, 22), G(9, 30), 'her', ['lib']),
+    b('Retiro de tapial, limpieza final y entrega', D(21, 6), D(21, 15), 'adm', ['entrega']),
   ];
-  return [b('Fabricación de herrería en taller', P.X.taller[0], P.X.taller[1], 'fab', ['d1'])].concat(etapa(1, 0), etapa(2, 10), [b('Retiro de tapial, limpieza final y entrega', D(21, 6), D(21, 15), 'adm', ['entrega'])]);
 })();
 
 // Revisión cruzada catálogo ↔ plano ↔ memorias.
 window.ACLARACIONES = [
   { k: 'ok', t: 'Superficie de pasillo', d: 'El pasillo medido sobre el plano Con.1.01 da ≈ 28.7 m²; el catálogo considera 27.90 m² de losacero y capa de compresión. Congruente.' },
-  { k: 'ok', t: 'Tapial y malla sombra', d: '120 m² de tapial ÷ 2.40 m = 50 ml, suficiente para confinar cada tramo por etapas con sus retornos; 81.6 m² de malla = 34 ml.' },
+  { k: 'ok', t: 'Tapial y malla sombra', d: '120 m² de tapial ÷ 2.40 m = 50 ml, suficiente para confinar los dos tramos a la vez con sus retornos; 81.6 m² de malla = 34 ml.' },
   { k: 'warn', t: 'Dados de cimentación', d: 'El catálogo considera 30 dados. Con «un dado por lo menos a cada 1.00 m» (memoria constructiva C.6) el modelo coloca columnas a no más de 1.00 m; la cantidad final se ajusta contra el plano estructural. Se cotiza la cantidad del catálogo.' },
   { k: 'warn', t: 'Horario de ejecución', d: 'Todos los conceptos de demolición y acarreo del catálogo dicen «horario diurno». Para cumplir 21 días ARCA propone doble turno (24 h): trabajos ruidosos de día y al cierre de los locales (la demolición inicial y la de los cambios de acceso son nocturnas), y retiro de escombro, colados y montajes de noche. Los P.U. ya lo consideran; se requiere la autorización de la Alcaldía para horario nocturno.' },
   { k: 'warn', t: 'Huellas prefabricadas (EST-005)', d: 'El catálogo pide huellas coladas en charola. ARCA propone huellas prefabricadas por la agilidad de montaje y porque pueden usarse sin esperar fraguado; solo se cuelan en sitio los tramos anchos del pasillo. Se cotiza el concepto del catálogo.' },
@@ -1437,9 +1438,9 @@ window.ACLARACIONES = [
   { k: 'warn', t: 'Sección de los dados', d: 'El catálogo (CIM-002) indica dado de 40 × 40 × 60 cm con estribos @15; la memoria constructiva indica 50 × 50 × 50 cm con estribos @10. Se cotiza según catálogo y se solicita confirmar.' },
   { k: 'warn', t: 'Sistema constructivo', d: 'La memoria descriptiva (4.4) describe muro de contención y escaleras de concreto colado en sitio; la memoria constructiva y el catálogo indican estructura metálica con losacero. Se cotiza y se modela la estructura metálica.' },
   { k: 'warn', t: 'Superficie de intervención', d: 'La memoria descriptiva indica 38.17 m²; el catálogo considera 33.71 m² de trazo y 41.89 m² de banqueta nueva. Se respetan las cantidades del catálogo.' },
-  { k: 'info', t: 'Etapas alternadas', d: 'Conforme a la memoria constructiva, primero se interviene el tramo de locales (E-1 y E-2) y, ya liberado, el tramo de bicicletas y artesanías (E-3 y E-4). El acceso del hotel queda fuera del área de obra y no se interrumpe.' },
+  { k: 'info', t: 'Dos tramos en paralelo', d: 'Para aprovechar al máximo los 21 días, el tramo de locales (E-1 y E-2) y el de bicicletas y artesanías (E-3 y E-4) se inician el mismo día, cada uno con su tapial, su escalera o paso provisional y su cuadrilla, y se terminan juntos. El acceso del hotel queda fuera del área de obra y no se interrumpe.' },
   { k: 'warn', t: 'Acceso del hotel', d: 'La memoria descriptiva menciona «escaleras centrales frente al acceso del hotel»; en el levantamiento fotográfico, entre las escalinatas centrales hay vidrio fijo y el acceso del hotel está pasando la jardinera, fuera del pasillo. Los locales en operación sobre el pasillo son Subway, la renta de bicicletas y la tienda de artesanías. Se solicita confirmar.' },
-  { k: 'warn', t: 'Paso peatonal junto al arriate', d: 'Hoy quedan 1.00 m entre la rampa exterior y el arriate del árbol. Durante la Etapa 1 el tapial va pegado a la rampa y deja 0.85 m en ese tramo de 3.6 m; en el resto de la acera quedan 2.97 m libres. Se coloca banderero y señalización de paso reducido. La memoria pide franja libre de 1.50 m: se cumple en cuanto se demuele la rampa exterior y el tapial puede retranquearse.' },
+  { k: 'warn', t: 'Paso peatonal junto al arriate', d: 'Hoy quedan 1.00 m entre la rampa exterior y el arriate del árbol. Durante la obra el tapial va pegado a la rampa y deja 0.85 m en ese tramo de 3.6 m; en el resto de la acera quedan 2.97 m libres. Se coloca banderero y señalización de paso reducido. La memoria pide franja libre de 1.50 m: se cumple en cuanto se demuele la rampa exterior y el tapial puede retranquearse.' },
   { k: 'info', t: 'Módulos de cambio de acceso', d: 'Los tres tramos frente a puertas en operación (Subway, bicicletas y artesanías) se arman en taller como módulo y se montan en una noche. Se fijan con anclaje químico (varilla roscada con resina epóxica de inyección, tipo Hilti HIT-RE 500 V3, Sika AnchorFix-3001 o equivalente aprobado) al firme existente y al borde de losa del local, para no depender del fraguado de un dado.' },
   { k: 'info', t: 'Accesos provisionales sobre la banqueta', d: 'La escalera provisional de la renta de bicicletas y la pasarela de artesanías salen unos 0.70 m del paño del tapial; frente a ellas quedan ≈ 2.20 m libres de banqueta. El paño de tapial frente a cada escalinata existente se cierra de noche, cuando el acceso provisional ya está en servicio.' },
   { k: 'warn', t: 'Horario de los locales', d: 'El programa supone que los locales cierran antes de las 20:00–22:00 h y abren después de las 08:00 h: la escalera provisional se instala y se retira con el local cerrado, y el tapial se retira antes de la apertura. Se ajusta con los locatarios al confirmar sus horarios.' },
@@ -2346,44 +2347,44 @@ window.Model = (function () {
     [1, 2].forEach(e => {
       const z = e === 1 ? 'locales' : 'bicicletas y artesanías', out = W('tapialOut', e);
       const mods = [], cie = []; TP[e].forEach(([a, b], i) => (CIERRE[e].includes(i) ? cie : mods).push(...A.tapialRun(a, b, T.h, T.modulo, NB)));
-      add(`tapial-${e}`, mods, { name: `Tapial perimetral 2.44 m · Etapa ${e} (${z})`, asset: 'tapialRun', codes: ['PRE-001'], layer: 'provisional', src: 'memoria + propuesta ARCA', etapa: e, win: W('tapial', e), out, tapial: true });
+      add(`tapial-${e}`, mods, { name: `Tapial perimetral 2.44 m · Tramo ${e} (${z})`, asset: 'tapialRun', codes: ['PRE-001'], layer: 'provisional', src: 'memoria + propuesta ARCA', etapa: e, win: W('tapial', e), out, tapial: true });
       const gp = A.tapialRun(gate[e][0], gate[e][1], T.h, 1.2, NB);
       gp[0].add(A.box(0.06, 0.3, 0.05, M.yellow, 0.5, 1.1, 0.03));
-      add(`puerta-obra-${e}`, gp, { name: `Puerta de acceso controlado a obra · Etapa ${e}`, asset: 'tapialRun', codes: ['PRE-002'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('puerta', e), out, tapial: true });
+      add(`puerta-obra-${e}`, gp, { name: `Puerta de acceso controlado a obra · Tramo ${e}`, asset: 'tapialRun', codes: ['PRE-002'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('puerta', e), out, tapial: true });
       const esMalla = ([a, b]) => a[1] === zt && b[1] === zt;
       cie.push(...TP[e].filter((sg, i) => CIERRE[e].includes(i) && esMalla(sg)).map(([a, b]) => A.mallaRun(a, b, T.h, S.celosia.y0 - 0.1, NB)));
       const ml = TP[e].filter((sg, i) => !CIERRE[e].includes(i) && esMalla(sg)).map(([a, b]) => A.mallaRun(a, b, T.h, S.celosia.y0 - 0.1, NB));
-      add(`malla-${e}`, ml, { name: `Malla sombra 80 % hasta la marquesina · Etapa ${e}`, asset: 'mallaRun', codes: ['PRE-003'], layer: 'provisional', src: 'memoria', etapa: e, win: W('malla', e), out, tapial: true });
-      add(`tapial-cierre-${e}`, cie, { name: `Paño de cierre nocturno del tapial frente a la escalinata existente · Etapa ${e}`, asset: 'tapialRun', codes: ['PRE-001'], layer: 'provisional', src: 'propuesta ARCA', etapa: e, win: W('cierre', e), out, tapial: true });
+      add(`malla-${e}`, ml, { name: `Malla sombra 80 % hasta la marquesina · Tramo ${e}`, asset: 'mallaRun', codes: ['PRE-003'], layer: 'provisional', src: 'memoria', etapa: e, win: W('malla', e), out, tapial: true });
+      add(`tapial-cierre-${e}`, cie, { name: `Paño de cierre nocturno del tapial frente a la escalinata existente · Tramo ${e}`, asset: 'tapialRun', codes: ['PRE-001'], layer: 'provisional', src: 'propuesta ARCA', etapa: e, win: W('cierre', e), out, tapial: true });
       // señalización: conos, letreros y balizas
       const sen = [], x0 = e === 1 ? -0.9 : S.corte - 0.1, x1 = e === 1 ? S.corte + 0.1 : S.finTapial2;
       for (let x = x0 + 0.6; x < x1; x += 2.4) { if (libre(x)) continue; const c = A.cone(); c.position.set(x, NB(x), zt + 0.2); sen.push(c); }
       [x0, (x0 + x1) / 2, x1].forEach(x => { const b = A.baliza(); b.position.set(x, NB(x) + T.h, zt); sen.push(b); });
       [x0 + 0.9, x1 - (e === 1 ? 4.4 : 6.9)].forEach(x => { const s = A.sign('PRECAUCIÓN · OBRA', 1.1, 0.42, '#f5b301', '#111821'); s.position.set(x, NB(x) + 1.55, zt + 0.02); sen.push(s); });
-      add(`senalizacion-${e}`, sen, { name: `Señalización NOM-026 y balizamiento nocturno · Etapa ${e}`, asset: 'cone', codes: ['PRE-004'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('senal', e), out });
+      add(`senalizacion-${e}`, sen, { name: `Señalización NOM-026 y balizamiento nocturno · Tramo ${e}`, asset: 'cone', codes: ['PRE-004'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('senal', e), out });
       // torres de iluminación
       const tw = [];
       (e === 1 ? [3.6, 9.4] : [15.0, 20.6]).forEach(x => { const t = A.lightTower(); t.position.set(x, NB(x), zt - 0.28); t.rotation.y = Math.PI; tw.push(t); towers.push({ o: t, etapa: e, x }); });
-      add(`torres-luz-${e}`, tw, { name: `Torres de iluminación para turno nocturno · Etapa ${e}`, asset: 'lightTower', layer: 'provisional', src: 'propuesta ARCA', etapa: e, win: [W('senal', e)[0], W('senal', e)[1]], out: e === 1 ? out : P.X.torresOut, torres: true });
+      add(`torres-luz-${e}`, tw, { name: `Torres de iluminación para turno nocturno · Tramo ${e}`, asset: 'lightTower', layer: 'provisional', src: 'propuesta ARCA', etapa: e, win: [W('senal', e)[0], W('senal', e)[1]], out: e === 1 ? out : P.X.torresOut, torres: true });
       // trazo y cortes
       const tz = [], ct = [];
       for (let i = 1; i < S.borde.length; i++) { const a = S.borde[i - 1], b = S.borde[i], xm = (a[0] + b[0]) / 2; if ((xm < S.corte) === (e === 1)) tz.push(A.member(V(a[0], NB(a[0]) + 0.02, a[1]), V(b[0], NB(b[0]) + 0.02, b[1]), 0.012, 0.05, M.trazo)); }
-      add(`trazo-${e}`, tz, { name: `Trazo del paño de pasillo y quiebres a 45° · Etapa ${e}`, asset: 'line', codes: ['PRE-010'], layer: 'provisional', src: 'plano', etapa: e, win: W('trazo', e), out: [W('ban1', e)[0], W('ban1', e)[0] + 0.05] });
+      add(`trazo-${e}`, tz, { name: `Trazo del paño de pasillo y quiebres a 45° · Tramo ${e}`, asset: 'line', codes: ['PRE-010'], layer: 'provisional', src: 'plano', etapa: e, win: W('trazo', e), out: [W('ban1', e)[0], W('ban1', e)[0] + 0.05] });
       range(e === 1 ? -0.6 : S.corte, e === 1 ? S.corte : S.finPasillo, 2.2).forEach(([a, b]) => { ct.push(A.box(b - a, 0.02, 0.03, M.cut, (a + b) / 2, 1.3, 0.02)); ct.push(A.box(b - a, 0.02, 0.03, M.cut, (a + b) / 2, NB(a) + 0.02, 2.6)); });
-      add(`corte-${e}`, ct, { name: `Corte con disco de diamante en paño de fachada y junta con banqueta · Etapa ${e}`, asset: 'line', codes: ['DEM-003'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('dem3', e), out: [W('dem7', e)[1] - 0.05, W('dem7', e)[1]] });
+      add(`corte-${e}`, ct, { name: `Corte con disco de diamante en paño de fachada y junta con banqueta · Tramo ${e}`, asset: 'line', codes: ['DEM-003'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('dem3', e), out: [W('dem7', e)[1] - 0.05, W('dem7', e)[1]] });
       // escombro ensacado y camioneta nocturna
       const sx = e === 1 ? 11.45 : 13.0;
       const sk = A.sackPile(36).map(s => { s.position.x += sx; s.position.z += 1.5; s.position.y += NB(sx); return s; });
-      add(`costales-${e}`, sk, { name: `Escombro ensacado y resguardado dentro del tapial · Etapa ${e}`, asset: 'sackPile', codes: ['ACR-001'], layer: 'provisional', src: 'memoria', etapa: e, win: W('acr1', e), out: [W('acr2', e)[1] - 0.3, W('acr2', e)[1]] });
-      const tk = A.truck(); tk.scale.setScalar(0.82); tk.position.set(e === 1 ? 10.8 : 13.2, NB(12) - 0.15, S.guarnicion + S.ciclovia + 2.2); tk.rotation.y = Math.PI / 2;
-      add(`camioneta-${e}`, [tk], { name: `Camioneta de carga para retiro nocturno de escombro · Etapa ${e}`, asset: 'truck', codes: ['ACR-002', 'ACR-003'], layer: 'provisional', src: 'memoria', etapa: e, win: W('acr3', e), out: [W('acr3', e)[1], W('acr3', e)[1] + 0.02], night: true, solid: true });
+      add(`costales-${e}`, sk, { name: `Escombro ensacado y resguardado dentro del tapial · Tramo ${e}`, asset: 'sackPile', codes: ['ACR-001'], layer: 'provisional', src: 'memoria', etapa: e, win: W('acr1', e), out: [W('acr2', e)[1] - 0.3, W('acr2', e)[1]] });
+      const tk = A.truck(); tk.scale.setScalar(0.82); tk.position.set(e === 1 ? 8.4 : 16.6, NB(12) - 0.15, S.guarnicion + S.ciclovia + 2.2); tk.rotation.y = Math.PI / 2;
+      add(`camioneta-${e}`, [tk], { name: `Camioneta de carga para retiro nocturno de escombro · Tramo ${e}`, asset: 'truck', codes: ['ACR-002', 'ACR-003'], layer: 'provisional', src: 'memoria', etapa: e, win: W('acr3', e), out: [W('acr3', e)[1], W('acr3', e)[1] + 0.02], night: true, solid: true });
       const tk2 = A.truck(); tk2.scale.setScalar(0.82); tk2.position.copy(tk.position); tk2.rotation.y = Math.PI / 2;
-      add(`camioneta-cambio-${e}`, [tk2], { name: `Camioneta de carga · retiro del escombro del cambio de acceso · Etapa ${e}`, asset: 'truck', codes: ['ACR-002'], layer: 'provisional', src: 'propuesta ARCA', etapa: e, win: W('acrResto', e), out: [W('acrResto', e)[1], W('acrResto', e)[1] + 0.02], night: true, solid: true });
+      add(`camioneta-cambio-${e}`, [tk2], { name: `Camioneta de carga · retiro del escombro del cambio de acceso · Tramo ${e}`, asset: 'truck', codes: ['ACR-002'], layer: 'provisional', src: 'propuesta ARCA', etapa: e, win: W('acrResto', e), out: [W('acrResto', e)[1], W('acrResto', e)[1] + 0.02], night: true, solid: true });
       const acero = []; for (let i = 0; i < 8; i++) acero.push(A.box(3.2, 0.1, 0.1, M.primer, sx + 0.6, NB(sx) + 0.1 + Math.floor(i / 4) * 0.11, 1.6 + (i % 4) * 0.12));
       acero.push(A.box(1.2, 0.5, 0.9, M.deck, sx + 0.6, NB(sx) + 0.47, 2.3));
-      add(`acopio-${e}`, acero, { name: `Estructura de taller y losacero en acopio · Etapa ${e}`, asset: 'box', codes: ['ACR-004'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('acr4', e), out: [W('est3', e)[1] - 0.2, W('est3', e)[1]] });
+      add(`acopio-${e}`, acero, { name: `Estructura de taller y losacero en acopio · Tramo ${e}`, asset: 'box', codes: ['ACR-004'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('acr4', e), out: [W('est3', e)[1] - 0.2, W('est3', e)[1]] });
       const lim = A.grp(A.box(0.3, 0.3, 0.3, M.red, 0, 0.15, 0), A.rod(V(0.3, 0, 0), V(0.42, 1.3, 0), 0.015, M.wood), A.box(0.4, 0.08, 0.1, M.yellow, 0.3, 0.05, 0)); lim.position.set(e === 1 ? 6.0 : 20.6, NB(e === 1 ? 6 : 20.6), 2.4);
-      add(`limpieza-${e}`, [lim], { name: `Limpieza por tramo previa a la entrega · Etapa ${e}`, asset: 'grp', codes: ['LIM-001'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('lim', e), out: [W('lim', e)[1], W('lim', e)[1] + 0.02], solid: true });
+      add(`limpieza-${e}`, [lim], { name: `Limpieza por tramo previa a la entrega · Tramo ${e}`, asset: 'grp', codes: ['LIM-001'], layer: 'provisional', src: 'catálogo', etapa: e, win: W('lim', e), out: [W('lim', e)[1], W('lim', e)[1] + 0.02], solid: true });
     });
     const limF = A.grp(A.box(0.3, 0.3, 0.3, M.red, 0, 0.15, 0), A.rod(V(0.3, 0, 0), V(0.42, 1.3, 0), 0.015, M.wood)); limF.position.set(12.5, NB(12.5), 3.0);
     add('limpieza-final', [limF], { name: 'Limpieza general final y entrega', asset: 'grp', codes: ['LIM-001'], layer: 'provisional', src: 'catálogo', etapa: 2, win: P.X.limFinal, out: [P.X.limFinal[1], P.X.limFinal[1] + 0.02], solid: true });
@@ -2438,7 +2439,7 @@ window.Model = (function () {
 // Define los pasos (tarjeta y línea de tiempo), los anuncios de actividad, la cuadrilla (un trabajador por tipo de tarea,
 // cuadrilla base y residente), la camioneta nocturna y la visibilidad de cada pieza.
 window.Sequence = (function () {
-  const S = window.SITIO, P = window.PLAN, D = P.D, W = P.W, NB = S.NB;
+  const S = window.SITIO, P = window.PLAN, D = P.D, G = P.G, W = P.W, NB = S.NB;
   const TOTAL = P.total;
   let model, items, steps, acts, crewActs, pools = {}, crewRoot;
   const codeSegs = {}, codeWin = {}, codeStep = {};
@@ -2456,65 +2457,61 @@ window.Sequence = (function () {
 
   // ---------------- pasos ----------------
   function buildSteps() {
-    const zona = { 1: 'tramo de locales (E-1 y E-2)', 2: 'tramo de bicicletas y artesanías (E-3 y E-4)' };
-    const st = [];
-    const etapa = e => {
-      const o = e === 2 ? 10 : 0, n = e, c = e === 1 ? ['e1', 'e1b', 'subway'] : ['e2', 'e2b', 'bicis'];
-      st.push({
-        key: e === 1 ? 'd1' : 'd11', t0: o, t1: o + D(1, 22), cam: e === 1 ? CAM.general : CAM[c[0]],
-        title: e === 1 ? 'Día 1 · Tapial, protecciones y orden a taller' : 'Día 11 · Tapial de Etapa 2 y accesos de bicicletas y artesanías',
-        text: e === 1 ? 'Se confina el tramo de locales con tapial de 2.44 m dejando libre la mitad de la banqueta. El mismo día se ordena a taller la herrería.' : 'El tapial se reubica al segundo tramo (E-3 y E-4). Hace una L frente a la renta de bicicletas, cuya puerta queda libre desde la colocación inicial, y deja un paso protegido a la tienda de artesanías.',
-        codes: e === 1 ? ['PRE-010', 'PRE-008', 'PRE-009', 'PRE-006', 'PRE-007', 'PRE-001', 'PRE-002', 'PRE-003', 'PRE-004'] : ['PRE-010', 'PRE-006', 'PRE-001', 'PRE-002', 'PRE-005', 'PRE-003', 'PRE-004'],
-        bullets: e === 1 ? ['Levantamiento con estación total y detección de instalaciones antes de cortar.', 'Tapial con lastres removibles: no se perfora la banqueta.', 'El tapial forma una L frente a Subway para no cerrar su puerta.', 'Orden a taller: escaleras provisionales y estructura de E-1 a E-4.', 'Por la noche, con el local cerrado, se instala la escalera provisional y enseguida se cierra el paño de tapial frente a la escalinata existente.']
-          : ['El acceso a la renta de bicicletas queda libre desde la colocación inicial del tapial.', 'Pasarela de triplay con barandal hacia la tienda de artesanías; el acceso del hotel queda fuera del área de obra.', 'El tramo de locales ya está en servicio con E-1 y E-2.', 'Por la noche se instala la escalera provisional de la renta de bicicletas y enseguida se cierra el paño de tapial frente a las escalinatas centrales.'],
+    const dia = t => Math.floor(t - 1e-6) + 1;
+    const T = { dem: G(1, 22), cim: G(4, 18), mon: G(6, 20), acb: G(8, 12), lib: G(9, 22) };
+    return [
+      {
+        key: 'd1', t0: 0, t1: T.dem, cam: CAM.general,
+        title: 'Día 1 · Tapial en ambos tramos, protecciones y orden a taller',
+        text: 'Los dos tramos se confinan el mismo día con tapial de 2.44 m, dejando libre la mitad de la banqueta. Cada local conserva su acceso y el mismo día se ordena a taller la herrería.',
+        codes: ['PRE-010', 'PRE-008', 'PRE-009', 'PRE-006', 'PRE-007', 'PRE-001', 'PRE-002', 'PRE-005', 'PRE-003', 'PRE-004'],
+        bullets: ['Levantamiento con estación total y detección de instalaciones antes de cortar.', 'Tapial con lastres removibles: no se perfora la banqueta.', 'El tapial forma una L frente a Subway y frente a la renta de bicicletas para no cerrar sus puertas; pasarela de triplay con barandal hacia la tienda de artesanías.', 'Orden a taller: escaleras provisionales y estructura de E-1 a E-4.', 'Por la noche, con los locales cerrados, se instalan las escaleras provisionales y enseguida se cierran los paños de tapial frente a las escalinatas existentes.'],
         note: 'Una vez instalado, el tapial se muestra transparente para ver la obra. Usa «Mostrar tapial» para verlo opaco.',
-      });
-      st.push({
-        key: 'dem' + n, t0: o + D(1, 22), t1: o + D(4, 18), cam: CAM[c[0]],
-        title: `Días ${o + 1} a ${o + 4} · Desmontaje y demolición`,
-        text: `Demolición del ${zona[e]} a doble turno: inicia de noche, al cierre de los locales, y el escombro sale de 00:00 a 03:00 en camioneta de carga.`,
+      },
+      {
+        key: 'dem', t0: T.dem, t1: T.cim, cam: CAM.general,
+        title: `Días 1 a ${dia(T.cim)} · Desmontaje y demolición en ambos tramos`,
+        text: 'Demolición simultánea de los dos tramos, cada uno con su cuadrilla y a doble turno: inicia de noche, al cierre de los locales, y el escombro sale de 00:00 a 03:00 en camioneta de carga.',
         codes: ['DEM-001', 'DEM-006', 'DEM-002', 'DEM-003', 'DEM-004', 'DEM-005', 'DEM-007', 'ACR-001', 'ACR-002', 'ACR-003'],
         bullets: ['Desmontaje de barandales con cortadora y oxicorte.', 'Corte con disco de diamante en el paño de fachada para no transmitir vibración al edificio.', 'Rotomartillo por secciones; todo el personal con casco, lentes, protección auditiva, chaleco, guantes y botas.', 'Escombro ensacado y resguardado dentro del tapial.', 'Retiro de escombro de 00:00 a 03:00 en camioneta de carga, con banderero en ciclovía y banqueta.'],
-      });
-      st.push({
-        key: 'cim' + n, t0: o + D(4, 18), t1: o + D(6, 20), cam: CAM[c[1]],
-        title: `Días ${o + 4} a ${o + 6} · Excavación y dados de cimentación`,
-        text: 'Excavación manual y colado de dados 40 × 40 × 60 cm con anclas; el concreto lleva acelerante para recibir la estructura a las 24 h del último colado.',
+      },
+      {
+        key: 'cim', t0: T.cim, t1: T.mon, cam: CAM.general,
+        title: `Días ${dia(T.cim)} a ${dia(T.mon)} · Excavación y dados de cimentación`,
+        text: 'Excavación manual y colado de dados 40 × 40 × 60 cm con anclas en los dos tramos; el concreto lleva acelerante para recibir la estructura a las 24 h del último colado.',
         codes: ['CIM-001', 'CIM-002'],
         bullets: ['Excavación manual hasta 0.80 m, cuidando instalaciones detectadas.', 'Dado f\'c 250 con 4 varillas #4 y 4 anclas de ½".', 'Curado y verificación topográfica de anclas antes del montaje.'],
-      });
-      st.push({
-        key: 'mon' + n, t0: o + D(6, 20), t1: o + D(8, 12), cam: CAM[c[0]],
-        title: `Días ${o + 6} a ${o + 8} · Montaje de estructura y huellas prefabricadas`,
-        text: 'Llega la estructura fabricada en taller y se monta de noche. Con las escaleras armadas se colocan las huellas prefabricadas; solo se cuela la capa del pasillo.',
+      },
+      {
+        key: 'mon', t0: T.mon, t1: T.acb, cam: CAM.general,
+        title: `Días ${dia(T.mon)} a ${dia(T.acb)} · Montaje de estructura y huellas prefabricadas`,
+        text: 'Llega la estructura fabricada en taller y se monta en los dos tramos a la vez. Con las escaleras armadas se colocan las huellas prefabricadas; solo se cuela la capa del pasillo.',
         codes: ['ACR-004', 'EST-001', 'EST-002', 'EST-003', 'EST-005', 'EST-004'],
         bullets: ['Columnas y viga PTR 4", largueros PTR 3" y ángulo anclado al edificio.', 'Zancas CPS 6" y charolas de las escaleras, fijadas con placa base y anclaje químico al firme y al borde del pasillo.', 'Lámina losacero sección 4 cal. 22.', 'Huellas prefabricadas: en servicio de inmediato, sin esperar fraguado.', 'Colado puntual de la capa de compresión con tratamiento de junta fría.'],
         note: JUNTA,
-      });
-      st.push({
-        key: 'acb' + n, t0: o + D(8, 12), t1: e === 1 ? D(9, 22) : D(20, 22), cam: CAM[c[1]],
-        title: e === 1 ? 'Días 8 y 9 · Acabados, barandales y banqueta' : 'Días 18 a 20 · Acabados, barandales, banqueta y limpieza por tramo',
-        text: 'Forro de Durock y pintura negra, barandales, remate de umbrales, sello contra fachada y restitución de la banqueta.',
-        codes: ['HER-001', 'HER-002', 'ACB-001', 'ACB-002', 'ACB-004', 'ACB-005', 'ACB-003', 'BAN-001', 'BAN-002', 'BAN-003'].concat(e === 2 ? ['BAN-004'] : []),
+      },
+      {
+        key: 'acb', t0: T.acb, t1: T.lib, cam: CAM.general,
+        title: `Días ${dia(T.acb)} a ${dia(T.lib)} · Acabados, barandales y banqueta`,
+        text: 'Forro de Durock y pintura negra, barandales, remate de umbrales, sello contra fachada y restitución de la banqueta en ambos tramos.',
+        codes: ['HER-001', 'HER-002', 'ACB-001', 'ACB-002', 'ACB-004', 'ACB-005', 'ACB-003', 'BAN-001', 'BAN-002', 'BAN-003', 'BAN-004'],
         bullets: ['Barandal h 0.90 m con 4 travesaños y pasamanos.', 'Durock 12.7 mm con basecoat y pintura elastomérica negra.', 'Franja de contraste antiderrapante en primer y último escalón.', 'Base de tepetate al 90 % Proctor y banqueta de concreto con la misma modulación.'],
-      });
-      st.push({
-        key: 'lib' + n, t0: e === 1 ? D(9, 22) : D(20, 22), t1: o + 10, cam: CAM[c[2]],
-        title: e === 1 ? 'Noche del día 9 y día 10 · Cambio de acceso y liberación' : 'Noche del día 20 · Cambio de accesos',
-        text: e === 1 ? 'Con Subway cerrado se retira la escalera provisional, se demuele el descanso remanente y se monta el módulo de pasillo. Al abrir, el local ya usa la escalera E-1: el tapial se retira a primera hora.' : 'En una noche se retiran la escalera provisional y la pasarela, se demuelen los descansos remanentes y se montan los módulos de la renta de bicicletas y de la tienda de artesanías. A primera hora del día 21 se retira el tapial y los locales abren con E-3 y E-4.',
+      },
+      {
+        key: 'lib', t0: T.lib, t1: 20, cam: CAM.general,
+        title: 'Noche del día 20 · Cambio de accesos',
+        text: 'En una noche, con los locales cerrados, se retiran las escaleras provisionales y la pasarela, se demuelen los descansos remanentes y se montan los módulos de pasillo de Subway, la renta de bicicletas y la tienda de artesanías. A primera hora del día 21 se retira el tapial y los locales abren con las escaleras nuevas.',
         codes: ['LIM-001'],
-        bullets: ['Módulo de pasillo prearmado en taller, fijado con anclaje químico al firme y al borde del local: listo para tránsito la misma noche.', 'Limpieza por tramo y revisión con la supervisión.', e === 1 ? 'Retiro del tapial de Etapa 1 antes de la apertura: el tramo de locales queda en servicio.' : 'El tapial se retira antes de la apertura de los locales.'],
-      });
-    };
-    etapa(1); etapa(2);
-    st.push({
-      key: 'entrega', t0: 20, t1: 21, cam: CAM.final,
-      title: 'Día 21 · Retiro de tapial, limpieza final y entrega',
-      text: 'Se retira el tapial y la iluminación de obra, se hace la limpieza fina de fachadas, herrería y banqueta, y se entrega la obra.',
-      codes: ['LIM-001'],
-      bullets: ['Recorrido de entrega con la supervisión y los locatarios.', 'Expediente: fichas técnicas, garantías y planos as-built.', '42 jornadas disponibles (incluyen fraguados y holguras) dentro de los 21 días.'],
-    });
-    return st;
+        bullets: ['Módulo de pasillo prearmado en taller, fijado con anclaje químico al firme y al borde del local: listo para tránsito la misma noche.', 'El escombro del cambio sale esa misma madrugada, de 00:00 a 03:00.', 'El tapial se retira antes de la apertura de los locales.'],
+      },
+      {
+        key: 'entrega', t0: 20, t1: 21, cam: CAM.final,
+        title: 'Día 21 · Retiro de tapial, limpieza final y entrega',
+        text: 'Se retira el tapial y la iluminación de obra, se hace la limpieza fina de fachadas, herrería y banqueta, y se entregan los dos tramos al mismo tiempo.',
+        codes: ['LIM-001'],
+        bullets: ['Recorrido de entrega con la supervisión y los locatarios.', 'Expediente: fichas técnicas, garantías y planos as-built.', '42 jornadas disponibles (incluyen fraguados y holguras) dentro de los 21 días.'],
+      },
+    ];
   }
 
   const JUNTA = 'Junta fría: los colados en sitio se limitan a la capa de compresión del pasillo. En cada junta entre concreto nuevo y concreto endurecido (colados de turnos distintos, huellas prefabricadas y elementos existentes) la superficie se escarifica, se limpia y se deja saturada superficialmente seca; se aplica un puente de adherencia epóxico para unir concreto fresco con endurecido (tipo Sikadur-32 Gel o equivalente aprobado) y se cuela dentro de su tiempo abierto. La junta perimetral contra fachada se remata con cordón de respaldo y sellador de poliuretano, y las placas base se asientan con grout sin contracción.';
@@ -2523,33 +2520,21 @@ window.Sequence = (function () {
   function buildActs() {
     const a = [];
     const add = (t0, t1, title, text, tag) => a.push({ t0, t1, title, text, tag });
-    const etapa = e => {
-      const o = e === 2 ? 10 : 0, loc = e === 1 ? 'Subway' : 'la renta de bicicletas', z = e === 1 ? 'tramo de locales' : 'tramo de bicicletas y artesanías';
-      const T = (d, h) => o + D(d, h);
-      if (e === 1) {
-        add(T(1, 6), T(1, 9), 'Arranque de obra y orden a taller', 'Levantamiento con estación total, detección de instalaciones y protección del árbol y los registros. Hoy mismo se ordena a taller la fabricación de las escaleras provisionales y de la estructura metálica de las escaleras nuevas E-1 a E-4.', 'Preliminares');
-        add(T(1, 9), T(1, 19), 'Colocación de tapial perimetral', 'Tapial de 2.44 m con lastres, sin perforar la banqueta. Libra la mitad de la acera para el peatón y forma una L frente a Subway para mantener abierto su acceso. Malla sombra, señalización y balizas.', 'Preliminares');
-      } else {
-        add(T(1, 6), T(1, 19), 'Etapa 2 · Tapial en el tramo de bicicletas y artesanías', 'Con el tramo de locales ya en servicio, el tapial se reubica al segundo tramo. Forma una L frente a la renta de bicicletas, cuya puerta queda libre desde la colocación inicial, y deja un paso protegido a la tienda de artesanías.', 'Preliminares');
-      }
-      add(T(1, 20), T(1, 23), 'Escalera provisional para ' + loc, 'Con el local cerrado se instala la escalera de herrería semifija, anclada al piso con taquetes; después se cierra el paño de tapial frente a la escalinata existente y se colocan guardas de triplay con barandal a los costados del descanso de acceso. Mañana, a la hora de apertura, el acceso ya está habilitado y la operación no se interrumpe.', 'Acceso a locales');
-      add(T(1, 22), T(1, 30), 'Inicio de demoliciones en turno nocturno', 'Después del cierre de los locales inicia el desmontaje de barandales y la demolición de escalinatas con rotomartillo. Personal con EPP completo; zona iluminada con torres de reflectores.', 'Demolición');
-      add(T(2, 6), T(3, 18), 'Continúa la demolición del ' + z, 'Retiro de recubrimiento pétreo, corte con disco de diamante en el paño de fachada y demolición de losas de rampa por secciones. El escombro se ensaca y se resguarda dentro del tapial.', 'Demolición');
-      add(T(2, 24), T(2, 27), 'Retiro de escombro de 00:00 a 03:00', 'El escombro ensacado sale de madrugada, de 00:00 a 03:00, en camioneta de carga hacia tiro autorizado: llega por el carril lateral, se estaciona junto a la puerta de obra y se carga con banderero en ciclovía y banqueta. Se repite cada noche hasta terminar la demolición.', 'Acarreos');
-      add(T(3, 10), T(4, 24), 'Demolición de muros y extracción de relleno', 'Demolición controlada de los muros de contención junto al edificio y extracción del relleno hasta el nivel de desplante de banqueta.', 'Demolición');
-      add(T(4, 18), T(5, 22), 'Excavación y dados de cimentación', 'Excavación manual y colado de dados de 40 × 40 × 60 cm, f\'c 250 con acelerante de fraguado y 4 anclas de ½" por dado, nivelados con topografía.', 'Cimentación');
-      add(T(6, 20), T(6, 24), 'Llega la estructura fabricada en taller', 'La estructura que se fabricó en paralelo desde el día 1 llega habilitada y con primario. Descarga nocturna con banderero y acopio dentro del tapial.', 'Suministro');
-      add(T(6, 24), T(7, 28), 'Montaje de estructura metálica', 'Columnas y viga de borde PTR 4", largueros y ángulo anclado al edificio; enseguida zancas CPS 6" con charolas de las escaleras y lámina losacero del pasillo.', 'Estructura');
-      add(T(7, 24), T(8, 6), 'Colocación de huellas prefabricadas', 'Con toda la estructura de escaleras instalada se colocan las huellas prefabricadas de concreto. Quedan en servicio de inmediato, sin esperar fraguado.', 'Escaleras');
-      add(T(8, 6), T(8, 14), 'Colado puntual del pasillo y junta fría', 'Solo se cuela la capa de compresión del pasillo. En cada junta fría se escarifica y limpia la superficie y se aplica puente de adherencia epóxico para unir concreto fresco con endurecido; la junta contra fachada se sella con poliuretano.', 'Concreto');
-      add(T(8, 14), T(9, 22), 'Barandales, acabados y banqueta', 'Barandales de pasillo y escaleras, forro de Durock con pintura negra, remate de umbrales y restitución de la banqueta sobre base de tepetate compactado.', 'Acabados');
-      const tc = e === 1 ? 9 : 10;
-      add(T(tc, 22), T(tc, 30), e === 1 ? 'Cambio nocturno del acceso a Subway' : 'Cambio nocturno de accesos: bicicletas y artesanías',
-        e === 1 ? 'Con el local cerrado se retira la escalera provisional, se demuele el descanso remanente y se monta el módulo de pasillo prearmado; el escombro sale esa misma madrugada, de 00:00 a 03:00, en camioneta. Al abrir, Subway ya usa la escalera nueva E-1.' : 'En una noche se retiran la escalera provisional y la pasarela, se demuelen los descansos remanentes y se montan los módulos de pasillo de la renta de bicicletas y de la tienda de artesanías; el escombro sale esa misma madrugada, de 00:00 a 03:00, en camioneta. Al abrir, ambos locales usan las escaleras nuevas E-3 y E-4.', 'Acceso a locales');
-      add(T(10, e === 1 ? 6 : 8), T(10, 14), e === 1 ? 'Retiro de tapial y liberación del tramo de locales' : 'Limpieza por tramo y reparación de guarnición',
-        e === 1 ? 'El tapial de Etapa 1 se retira a primera hora, antes de que abra Subway; limpieza por tramo y revisión con la supervisión. El tramo de locales queda en servicio con E-1 y E-2.' : 'Limpieza del segundo tramo, nivelación de registros y reparación de guarnición y arriate donde se requiera.', 'Liberación');
-    };
-    etapa(1); etapa(2);
+    const T = G;
+    add(T(1, 6), T(1, 9), 'Arranque de obra y orden a taller', 'Levantamiento con estación total, detección de instalaciones y protección de los árboles y los registros. Hoy mismo se ordena a taller la fabricación de las escaleras provisionales y de la estructura metálica de las escaleras nuevas E-1 a E-4.', 'Preliminares');
+    add(T(1, 9), T(1, 19), 'Colocación de tapial en ambos tramos', 'Los dos tramos se confinan al mismo tiempo con tapial de 2.44 m con lastres, sin perforar la banqueta. Libra la mitad de la acera para el peatón y forma una L frente a Subway y frente a la renta de bicicletas para mantener abiertos sus accesos; pasarela protegida a la tienda de artesanías. Malla sombra, señalización y balizas.', 'Preliminares');
+    add(T(1, 20), T(1, 23), 'Escaleras provisionales para los locales', 'Con los locales cerrados se instalan las escaleras de herrería semifijas de Subway y de la renta de bicicletas, ancladas al piso con taquetes; después se cierran los paños de tapial frente a las escalinatas existentes y se colocan guardas de triplay con barandal a los costados de cada descanso de acceso. Mañana, a la hora de apertura, los accesos ya están habilitados y la operación no se interrumpe.', 'Acceso a locales');
+    add(T(1, 22), T(1, 30), 'Inicio de demoliciones en turno nocturno', 'Después del cierre de los locales inicia, en los dos tramos a la vez, el desmontaje de barandales y la demolición de escalinatas con rotomartillo. Personal con EPP completo; zona iluminada con torres de reflectores.', 'Demolición');
+    add(T(2, 6), T(3, 18), 'Continúa la demolición en ambos tramos', 'Retiro de recubrimiento pétreo, corte con disco de diamante en el paño de fachada y demolición de losas de rampa por secciones. El escombro se ensaca y se resguarda dentro del tapial.', 'Demolición');
+    add(T(2, 24), T(2, 27), 'Retiro de escombro de 00:00 a 03:00', 'El escombro ensacado sale de madrugada, de 00:00 a 03:00, en camioneta de carga hacia tiro autorizado: llega por el carril lateral, se estaciona junto a la puerta de obra y se carga con banderero en ciclovía y banqueta. Se repite cada noche hasta terminar la demolición.', 'Acarreos');
+    add(T(3, 10), T(4, 24), 'Demolición de muros y extracción de relleno', 'Demolición controlada de los muros de contención junto al edificio y extracción del relleno hasta el nivel de desplante de banqueta.', 'Demolición');
+    add(T(4, 18), T(5, 22), 'Excavación y dados de cimentación', 'Excavación manual y colado de dados de 40 × 40 × 60 cm, f\'c 250 con acelerante de fraguado y 4 anclas de ½" por dado, nivelados con topografía.', 'Cimentación');
+    add(T(6, 20), T(6, 24), 'Llega la estructura fabricada en taller', 'La estructura que se fabricó en paralelo desde el día 1 llega habilitada y con primario. Descarga nocturna con banderero y acopio dentro del tapial de cada tramo.', 'Suministro');
+    add(T(6, 24), T(7, 28), 'Montaje de estructura metálica', 'Columnas y viga de borde PTR 4", largueros y ángulo anclado al edificio; enseguida zancas CPS 6" con charolas de las escaleras y lámina losacero del pasillo, en los dos tramos a la vez.', 'Estructura');
+    add(T(7, 24), T(8, 6), 'Colocación de huellas prefabricadas', 'Con toda la estructura de escaleras instalada se colocan las huellas prefabricadas de concreto. Quedan en servicio de inmediato, sin esperar fraguado.', 'Escaleras');
+    add(T(8, 6), T(8, 14), 'Colado puntual del pasillo y junta fría', 'Solo se cuela la capa de compresión del pasillo. En cada junta fría se escarifica y limpia la superficie y se aplica puente de adherencia epóxico para unir concreto fresco con endurecido; la junta contra fachada se sella con poliuretano.', 'Concreto');
+    add(T(8, 14), T(9, 22), 'Barandales, acabados y banqueta', 'Barandales de pasillo y escaleras, forro de Durock con pintura negra, remate de umbrales y restitución de la banqueta sobre base de tepetate compactado.', 'Acabados');
+    add(T(9, 22), T(9, 30), 'Cambio nocturno de accesos: Subway, bicicletas y artesanías', 'En una noche se retiran las escaleras provisionales y la pasarela, se demuelen los descansos remanentes y se montan los módulos de pasillo prearmados; el escombro sale esa misma madrugada, de 00:00 a 03:00, en camioneta. Al abrir, los tres locales usan las escaleras nuevas E-1 a E-4.', 'Acceso a locales');
     add(D(21, 6), D(21, 15), 'Retiro de tapial, limpieza final y entrega', 'Se retiran el tapial, la señalización y las torres de iluminación; limpieza fina de fachadas, herrería y banqueta, y recorrido de entrega con la supervisión.', 'Entrega');
     a.sort((x, y) => x.t0 - y.t0);
     a.forEach(x => { x.jor = Math.round((x.t1 - x.t0) * 20) / 10; });
@@ -2569,7 +2554,7 @@ window.Sequence = (function () {
   const RES = [[1.4, 3.1], [S.muescaBicis[0] - 0.1, S.muescaBicis[1] + 0.1], [S.pasoArtesanias[0] - 0.1, S.pasoArtesanias[1] + 0.1]];
   // la cuadrilla no pisa los accesos provisionales en servicio
   const reservado = x => RES.some(r => x > r[0] && x < r[1]);
-  // tramos libres dentro del tapial (los dos primeros son de la Etapa 1); el acopio de costales y acero queda fuera
+  // tramos libres dentro del tapial (los dos primeros son del tramo de locales); el acopio de costales y acero queda fuera
   const ZONAS = [[-0.5, 1.25], [3.3, 11.4], [14.3, RES[1][0] - 0.2], [RES[1][1] + 0.2, RES[2][0] - 0.2], [RES[2][1] + 0.2, 27.5]];
   const BARR = RES.concat([[12.4, 13.2]]);
   const cruza = (a, b) => { const lo = Math.min(a, b), hi = Math.max(a, b); return BARR.some(r => lo < r[1] && hi > r[0]); };
@@ -2582,7 +2567,8 @@ window.Sequence = (function () {
   const stairZ = x => { let z = 0; S.escaleras.forEach(s => { const a = Math.min(s.x0, s.x0 + s.dir * s.largo) - 0.45, b = Math.max(s.x0, s.x0 + s.dir * s.largo) + 0.45; if (x >= a && x <= b) z = Math.max(z, s.z1); }); return z; };
   const DX = { soldar: -0.4, pala: 0.4, martillo: -0.25, nivel: 0.25, escoba: 0.6, corte: 0.45, roto: 0 };
   const GIRO = { roto: 0.5, corte: -0.5, pala: 0.55, martillo: -0.55, soldar: 0.45, nivel: -0.4, escoba: 0.6 };   // de tres cuartos, para que se vea la herramienta
-  const SITIO_T = k => k !== 'bandera' && k !== 'costal2';
+  const bt = k => k.split('#')[0];              // herramienta sin el sufijo del tramo: cada tramo tiene su propia cuadrilla
+  const SITIO_T = k => bt(k) !== 'bandera' && bt(k) !== 'costal2';
   let TL = {}, jefeSegs = [], crewList = [], jefe = null, trucks = [], FOCUS = null;
   const FDT = 1 / 192;
 
@@ -2614,8 +2600,9 @@ window.Sequence = (function () {
     const fijo = (w, tool, x, z, rot, o) => add(w, tool, [{ t0: w[0], t1: w[1], x, z, rot }], Object.assign({ fixed: true }, o));
 
     const etapa = e => {
-      const zd = e === 1 ? 2.45 : 2.4, esc = S.escaleras.filter(s => s.etapa === e).map(s => s.id);
-      const c = (k, tool, ids, zf) => { const w = W(k, e); add(w, tool, chunks(partsOf(ids), w, zf, e, DX[tool])); };
+      const zd = e === 1 ? 2.45 : 2.4, esc = S.escaleras.filter(s => s.etapa === e).map(s => s.id), sf = e === 2 ? '#2' : '';
+      const addE = (w, tool, st, o) => add(w, tool + sf, st, o), fijoE = (w, tool, x, z, rot, o) => fijo(w, tool + sf, x, z, rot, o);
+      const c = (k, tool, ids, zf) => { const w = W(k, e); addE(w, tool, chunks(partsOf(ids), w, zf, e, DX[tool])); };
       c('trazo', 'nivel', [`trazo-${e}`], zd); c('tapial', 'martillo', [`tapial-${e}`], zd - 0.1); c('malla', 'martillo', [`malla-${e}`], zd - 0.1);
       c('dem3', 'corte', [`corte-${e}`], zd); c('dem1', 'corte', [`act-barandales-${e}`], zd); c('dem6', 'roto', [`act-escaleras-${e}`], zd);
       c('dem2', 'martillo', [`act-recubrimiento-${e}`], zd); c('dem4', 'roto', [`act-losas-${e}`], zd); c('dem5', 'martillo', [`act-muros-${e}`], zd);
@@ -2627,30 +2614,29 @@ window.Sequence = (function () {
       c('acb1', 'martillo', [`durock-${e}`]); c('acb2', 'escoba', [`pintura-${e}`]);
       c('ban1', 'pala', [`tepetate-${e}`], 2.55); c('ban2', 'pala', [`banqueta-nueva-${e}`], 2.55);
       c('tapialOut', 'martillo', [`tapial-${e}`], 2.35);
-      add(W('lim', e), 'escoba', rango(W('lim', e), e === 1 ? [5.2, 7.6] : [19.6, 21.9], 2.4));
+      addE(W('lim', e), 'escoba', rango(W('lim', e), e === 1 ? [5.2, 7.6] : [19.6, 21.9], 2.4));
       // ensacado junto al acopio de costales
-      if (e === 1) fijo(W('acr1', e), 'costal', 11.15, 2.56, Math.atan2(1.1, -0.7)); else fijo(W('acr1', e), 'costal', 14.95, 2.05, -Math.PI / 2);
-      if (e === 1) fijo(W('ban3', e), 'nivel', 9.25, 2.3, -Math.PI / 2); else fijo(W('ban3', e), 'nivel', 17.9, 2.58, 0);
+      if (e === 1) fijoE(W('acr1', e), 'costal', 11.15, 2.56, Math.atan2(1.1, -0.7)); else fijoE(W('acr1', e), 'costal', 14.95, 2.05, -Math.PI / 2);
+      if (e === 1) fijoE(W('ban3', e), 'nivel', 9.25, 2.3, -Math.PI / 2); else fijoE(W('ban3', e), 'nivel', 17.9, 2.58, 0);
       // cambio de acceso (de noche, con el local cerrado): son los únicos que trabajan en la muesca del acceso
       const px = e === 1 ? 1.2 : 15.85, mx = e === 1 ? 2.25 : (S.muescaBicis[0] + S.muescaBicis[1]) / 2;
-      fijo(W('prov', e), 'soldar', px, e === 1 ? 2.2 : 2.3, Math.PI / 2);
-      fijo(W('provOut', e), 'corte', px, e === 1 ? 2.2 : 2.3, Math.PI / 2);
-      fijo(W('demResto', e), 'roto', mx, e === 1 ? 2.3 : 2.4, Math.PI, { free: true });
-      fijo(W('modulo', e), 'soldar', mx, e === 1 ? 2.4 : 2.45, Math.PI, { free: true });
+      fijoE(W('prov', e), 'soldar', px, e === 1 ? 2.2 : 2.3, Math.PI / 2);
+      fijoE(W('provOut', e), 'corte', px, e === 1 ? 2.2 : 2.3, Math.PI / 2);
+      fijoE(W('demResto', e), 'roto', mx, e === 1 ? 2.3 : 2.4, Math.PI, { free: true });
+      fijoE(W('modulo', e), 'soldar', mx, e === 1 ? 2.4 : 2.45, Math.PI, { free: true });
     };
     etapa(1); etapa(2);
     fijo(P.X.topo, 'nivel', 12.6, 2.5, Math.atan2(0.9, 1.1));
     const ax = (S.pasoArtesanias[0] + S.pasoArtesanias[1]) / 2;
-    fijo(P.X.pasoHotelOut, 'martillo', ax, 2.4, Math.PI, { free: true });
-    fijo(P.X.moduloHotel, 'nivel', ax, 2.45, Math.PI, { free: true });
-    add(P.X.limFinal, 'escoba', rango(P.X.limFinal, [18.4, 20.6, 22.8], 2.4));
+    fijo(P.X.pasoHotelOut, 'martillo#2', ax, 2.4, Math.PI, { free: true });
+    fijo(P.X.moduloHotel, 'nivel#2', ax, 2.45, Math.PI, { free: true });
     fijo(P.X.ban4, 'pala', 5.8, 5.4, 0, { free: true, fuera: true });      // reparación de guarnición: único puesto fuera del tapial, entre el arriate y la guarnición
 
     // camioneta nocturna: visitas de 00:00 a 03:00, cargadores y banderero
     trucks = ['camioneta-1', 'camioneta-2', 'camioneta-cambio-1', 'camioneta-cambio-2'].map(id => model.byId[id]).filter(Boolean);
     trucks.forEach(it => {
       it._visits = [];
-      const e = it.etapa, xp = it.parts[0].userData.home.x;
+      const e = it.etapa, xp = it.parts[0].userData.home.x, sf = e === 2 ? '#2' : '';
       for (let n = Math.ceil(it.win[0] - 0.75 - 1e-6); n + 0.875 <= it.win[1] + 1e-6; n++) it._visits.push({ a: n + 0.75, b: n + 0.875 });
       const mk = (dx, off) => {
         const pts = e === 1 ? [[11.25 + dx, 2.3], [10.8 + dx, 2.95], [xp - 0.4 + dx, 8.3]] : [[14.9, 2.25 + dx * 0.4], [14.75 + dx, 2.95], [14.75 + dx, 5.6], [xp + 0.5 + dx, 8.3]];
@@ -2661,9 +2647,9 @@ window.Sequence = (function () {
       const la = mk(0, 0), lb = mk(-0.45, 0.5);
       it._visits.forEach(v => {
         const w = [v.a, v.b];
-        add(w, 'costal', [{ t0: v.a, t1: v.b, x: la.pts[1][0], z: la.pts[1][1], rot: 0 }], { loop: la, free: true });
-        add(w, 'costal2', [{ t0: v.a, t1: v.b, x: lb.pts[1][0], z: lb.pts[1][1], rot: 0 }], { loop: lb, free: true });
-        fijo([v.a - ARR, v.b + DEP], 'bandera', xp - 3.4, S.guarnicion + 0.5, -Math.PI / 2, { free: true });
+        add(w, 'costal' + sf, [{ t0: v.a, t1: v.b, x: la.pts[1][0], z: la.pts[1][1], rot: 0 }], { loop: la, free: true });
+        add(w, 'costal2' + sf, [{ t0: v.a, t1: v.b, x: lb.pts[1][0], z: lb.pts[1][1], rot: 0 }], { loop: lb, free: true });
+        fijo([v.a - ARR, v.b + DEP], 'bandera' + sf, xp - 3.4, S.guarnicion + 0.5, -Math.PI / 2, { free: true });
       });
     });
     return jobs;
@@ -2686,41 +2672,46 @@ window.Sequence = (function () {
         if (!s) continue;
         const last = stays[stays.length - 1];
         if (last && last.src === s && Math.abs(last.t1 - a) < 1e-6) last.t1 = b;
-        else stays.push({ t0: a, t1: b, x: s.x, z: s.z, rot: best.fixed || best.loop ? s.rot : s.rot + (GIRO[tool] || 0), src: s, tool, free: !!best.free, fixed: !!best.fixed, loop: best.loop || null, fuera: !!best.fuera });
+        else stays.push({ t0: a, t1: b, x: s.x, z: s.z, rot: best.fixed || best.loop ? s.rot : s.rot + (GIRO[bt(tool)] || 0), src: s, tool, free: !!best.free, fixed: !!best.fixed, loop: best.loop || null, fuera: !!best.fuera });
       }
       tl[tool] = stays;
     });
     return tl;
   }
 
-  // ---- cuadrilla base: siempre al menos 3 trabajadores dentro del frente ----
-  function addBase(tl) {
-    const site = Object.keys(tl).filter(SITIO_T), BASE = ['escoba', 'martillo', 'pala'];
-    const sched = []; site.forEach(k => tl[k].forEach(s => { if (!s.loop && !s.fuera) sched.push(s); }));
-    const cuts = [0, TOTAL]; Object.keys(tl).forEach(k => tl[k].forEach(s => cuts.push(s.t0, s.t1)));
+  // ---- cuadrilla base: cada tramo tiene siempre al menos 2 trabajadores dentro de su frente ----
+  function addBase(tl) { addBaseTramo(tl, 1); addBaseTramo(tl, 2); }
+  function addBaseTramo(tl, e) {
+    const sf = e === 2 ? '#2' : '', mio = k => (e === 2) === k.endsWith('#2');
+    const BASE = ['escoba', 'martillo', 'pala'].map(k => k + sf);
+    const enFrente = s => !s.loop && !s.fuera;
+    const sched = []; Object.keys(tl).filter(k => mio(k) && SITIO_T(k)).forEach(k => tl[k].forEach(s => { if (enFrente(s)) sched.push(s); }));
+    const cuts = [0, TOTAL]; Object.keys(tl).filter(mio).forEach(k => tl[k].forEach(s => cuts.push(s.t0, s.t1)));
     const ts = cuts.filter(v => v >= 0 && v <= TOTAL).sort((a, b) => a - b), want = {};
     BASE.forEach(k => { want[k] = []; tl[k] = tl[k] || []; });
     for (let i = 0; i + 1 < ts.length; i++) {
       const a = ts[i], b = ts[i + 1], m = (a + b) / 2;
       if (b - a < 1e-7) continue;
-      const act = Object.keys(tl).filter(k => tl[k].some(s => m >= s.t0 && m < s.t1));
-      let need = 3 - act.length;
+      const en = s => m >= s.t0 && m < s.t1;
+      const busy = Object.keys(tl).filter(k => mio(k) && tl[k].some(en));
+      const act = busy.filter(k => SITIO_T(k) && tl[k].some(s => en(s) && enFrente(s)));
+      let need = 2 - act.length;
       for (const k of BASE) {
         if (need <= 0) break;
-        if (act.includes(k)) continue;
+        if (busy.includes(k)) continue;
         const l = want[k][want[k].length - 1];
         if (l && Math.abs(l[1] - a) < 1e-6) { l[1] = b; l[2] = l[2] || !act.length; } else want[k].push([a, b, !act.length]);
         need--;
       }
     }
-    // Centro del trabajo programado, promediado hacia atrás en el tiempo (y sin mezclar los dos frentes): la cuadrilla
-    // base se queda donde está o estuvo el último trabajo, sin perseguir cada relevo ni adelantarse al programa.
+    // Centro del trabajo programado del tramo, promediado hacia atrás en el tiempo: la cuadrilla base se queda donde
+    // está o estuvo el último trabajo, sin perseguir cada relevo ni adelantarse al programa.
     const GDT = 1 / 96, gn = Math.round(TOTAL / GDT) + 1, cx = new Float32Array(gn), tg = new Float32Array(gn), WN = Math.round(0.6 / GDT);
-    let lastv = 6;
+    let lastv = e === 1 ? 6 : 20;
     for (let i = 0; i < gn; i++) { const t = i * GDT; let sx = 0, n = 0; sched.forEach(q => { if (t >= q.t0 && t < q.t1) { sx += q.x; n++; } }); if (n) lastv = sx / n; cx[i] = lastv; }
-    for (let i = 0; i < gn; i++) { let sx = 0, n = 0; for (let j = Math.max(0, i - WN); j <= i; j++) if ((cx[j] < S.corte) === (cx[i] < S.corte)) { sx += cx[j]; n++; } tg[i] = sx / n; }
+    for (let i = 0; i < gn; i++) { let sx = 0, n = 0; for (let j = Math.max(0, i - WN); j <= i; j++) { sx += cx[j]; n++; } tg[i] = sx / n; }
     const centro = t => tg[U.clamp(Math.round(t / GDT), 0, gn - 1)];
-    const zn0 = x => { const z = zonaDe(x, 0); return z === ZONAS[2] ? ZONAS[3] : z; };      // el tramo junto al acopio de la Etapa 2 es muy corto
+    const zn0 = x => { const z = zonaDe(x, e); return z === ZONAS[2] ? ZONAS[3] : z; };      // el tramo junto al acopio del segundo frente es muy corto
     BASE.forEach((k, bi) => {
       const off = [1.7, -1.7, 0.2][bi];
       want[k].forEach(([a, b, zero]) => {
@@ -2732,7 +2723,7 @@ window.Sequence = (function () {
           if (pb === null || zb !== zn || Math.abs(T - pb) > 2.5) { pb = T; zb = zn; }
           const x = U.clamp(pb + [0.9, -0.9, 0.5][bi] * [0, 1, 0, -1][i % 4], zn[0], zn[1]);
           const z = (zn === ZONAS[0] || zn === ZONAS[1] ? 2.5 : 2.48) - (bi === 1 ? 0.12 : 0) - (bi === 2 ? 0.05 : 0);
-          tl[k].push({ t0, t1, x, z, rot: Math.PI + GIRO[k], tool: k, base: true, free: false, loop: null });
+          tl[k].push({ t0, t1, x, z, rot: Math.PI + GIRO[bt(k)], tool: k, base: true, free: false, loop: null });
         }
       });
       tl[k].sort((p, q) => p.t0 - q.t0);
@@ -2808,7 +2799,8 @@ window.Sequence = (function () {
 
   // ---- residente: recorre a los trabajadores y se detiene junto a cada uno ----
   function buildJefe(tl) {
-    const order = ['nivel', 'martillo', 'corte', 'roto', 'pala', 'soldar', 'escoba', 'costal'], segs = [];
+    const order = [], segs = [];
+    ['nivel', 'martillo', 'corte', 'roto', 'pala', 'soldar', 'escoba', 'costal'].forEach(k => order.push(k, k + '#2'));
     const activo = (k, t) => { const st = tl[k]; if (!st) return null; for (let i = 0; i < st.length; i++) { const s = st[i]; if (t >= s.t0 && t < s.t1) return s.loop || s.fuera ? null : s; if (s.t0 > t) break; } return null; };
     // distancia al trabajador más cercano que ocupa (o va a ocupar) un puesto mientras el residente llega y se detiene
     const holgura = (x, z, t, d) => { let m = 9; Object.keys(tl).forEach(k => tl[k].forEach(q => { if (!q.loop && q.t0 < t + d / VW + 0.45 && q.t1 > t - 0.05) m = Math.min(m, Math.hypot(q.x - x, q.z - z)); })); return m; };
@@ -2906,7 +2898,7 @@ window.Sequence = (function () {
       crewRoot.add(p);
       return p;
     };
-    crewList = Object.keys(TL).map((k, i) => { const p = mk({ epp: true, tool: k === 'costal2' ? 'costal' : k }, k, i); pools[k] = [p]; return { key: k, stays: TL[k], who: p }; });
+    crewList = Object.keys(TL).map((k, i) => { const p = mk({ epp: true, tool: bt(k) === 'costal2' ? 'costal' : bt(k) }, k, i); pools[k] = [p]; return { key: k, stays: TL[k], who: p }; });
     jefe = mk({ epp: true, jefe: true, tool: 'tabla' }, 'jefe', 11); pools.jefe = [jefe];
     model.root.add(crewRoot);
     return crewList;
@@ -2991,7 +2983,7 @@ window.Sequence = (function () {
       if (!PO.vis) { c.who.visible = false; c.who.userData.st.alpha = 0; return; }
       PO.carry = true; PO.pause = 0;
       if (PO.stay.loop) loopPose(PO.stay.loop, now, PO);
-      apply(c.who, PO, now, c.key === 'costal2' ? 'costal' : c.key);
+      apply(c.who, PO, now, bt(c.key) === 'costal2' ? 'costal' : bt(c.key));
     });
     poseJefe(t, PO);
     apply(jefe, PO, now, 'jefe');
@@ -3036,11 +3028,10 @@ window.Sequence = (function () {
   const actAt = t => { let k = -1; for (let i = 0; i < acts.length; i++) if (t >= acts[i].t0) k = i; return k; };
   // Avance del taller: escaleras provisionales y estructura de cada etapa
   function taller(t) {
-    const a = D(1, 8), b = W('prov', 1)[0], c = W('acr4', 1)[0], d = W('prov', 2)[0], e = W('acr4', 2)[0];
+    const a = D(1, 8), b = W('prov')[0], c = W('acr4')[0];
     if (t < a) return { txt: 'Taller · en espera de orden', p: 0 };
     if (t < b) return { txt: 'Taller · escaleras provisionales', p: U.prog(t, a, b) };
-    if (t < c) return { txt: 'Taller · estructura E-1 y E-2', p: U.prog(t, a, c) };
-    if (t < e) return { txt: 'Taller · estructura E-3 y E-4', p: U.prog(t, c, e) };
+    if (t < c) return { txt: 'Taller · estructura E-1 a E-4', p: U.prog(t, a, c) };
     return { txt: 'Taller · herrería entregada', p: 1 };
   }
 
@@ -4339,7 +4330,13 @@ window.Revision = (function () {
     if (t > seq.total - 0.6) return Sequence.CAM.final || Sequence.CAM.general;
     const f = Sequence.focusAt ? Sequence.focusAt(t) : null;
     const fx = f ? f.x : s.cam.t[0], fz = f ? U.clamp(f.z, 0.6, 2.4) : 1.6, r = f && f.r ? f.r : 3.5;
-    return { t: [U.clamp(fx, 0.5, 27), 1.0, fz], d: U.clamp(9.5 + r * 1.1, 12.5, 18), az: -0.2 + 0.16 * Math.sin(simNow * 0.07), el: 0.34 };
+    const az = -0.2 + 0.16 * Math.sin(simNow * 0.07);
+    if (r > 6) {                                          // los dos tramos trabajan a la vez
+      const asp = camera.aspect;
+      if (asp < 1.1) return { t: [Math.floor(t / 1.5) % 2 ? 19.6 : 6.4, 1.0, fz], d: 19, az, el: 0.34 };   // pantalla vertical: alterna entre un tramo y otro
+      return { t: [12.9, 1.0, fz], d: U.clamp(30 * Math.max(1, 1.45 / asp), 28, 44), az, el: 0.34 };       // pantalla ancha: encuadra los dos
+    }
+    return { t: [U.clamp(fx, 0.5, 27), 1.0, fz], d: U.clamp(9.5 + r * 1.1, 12.5, 18), az, el: 0.34 };
   }
   function followCam(dt) {
     if (!autoCam || selected || hover) return;
